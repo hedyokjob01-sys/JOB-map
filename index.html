@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>廠區備料互動地圖</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    body { margin: 0; font-family: sans-serif; }
+    #container { display: flex; height: 90vh; }
+    #sidebar { width: 300px; padding: 10px; background: #f7f7f7; border-right: 1px solid #ccc; overflow-y: auto; }
+    #map { flex: 1; }
+    .marker-item { border: 1px solid #ccc; padding: 5px; margin-bottom: 5px; border-radius: 5px; cursor: pointer; }
+    .marker-item:hover { background: #e2e2e2; }
+    button { margin-top: 5px; padding: 5px 10px; border-radius: 4px; border: none; cursor: pointer; }
+    input, textarea { width: 100%; margin-top: 2px; margin-bottom: 5px; padding: 4px; }
+  </style>
+</head>
+<body>
+  <h1 style="text-align:center;">廠區備料互動地圖（示範版）</h1>
+  <div id="container">
+    <div id="sidebar">
+      <input type="text" id="addressInput" placeholder="輸入地址定位">
+      <button id="searchBtn">搜尋</button>
+      <button id="addMarkerBtn">＋ 新增廠區</button>
+      <div id="markerList"></div>
+    </div>
+    <div id="map"></div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const map = L.map('map').setView([24.9936, 121.2965], 12); // 桃園市中心
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+    }).addTo(map);
+
+    let markers = JSON.parse(localStorage.getItem('facilityMarkers') || '[]');
+    const markerLayer = L.layerGroup().addTo(map);
+
+    function saveMarkers() {
+      localStorage.setItem('facilityMarkers', JSON.stringify(markers));
+      renderSidebar();
+    }
+
+    function renderSidebar() {
+      const list = document.getElementById('markerList');
+      list.innerHTML = '';
+      markers.forEach((m, index) => {
+        const div = document.createElement('div');
+        div.className = 'marker-item';
+        div.innerHTML = `<strong>${m.name || '未命名'}</strong><br>${m.address || ''}<br>人力: ${m.manpower || ''}, 班別: ${m.shifts || ''}`;
+        div.onclick = () => { editMarker(index); };
+        list.appendChild(div);
+      });
+    }
+
+    function addMarker(latlng) {
+      const newMarker = {
+        name: '新廠區',
+        address: '',
+        manpower: '',
+        shifts: '',
+        notes: '',
+        vacation: '',
+        lat: latlng.lat,
+        lng: latlng.lng
+      };
+      markers.push(newMarker);
+      renderMarkers();
+      saveMarkers();
+    }
+
+    function renderMarkers() {
+      markerLayer.clearLayers();
+      markers.forEach((m, index) => {
+        const marker = L.marker([m.lat, m.lng]).addTo(markerLayer);
+        marker.bindPopup(`<strong>${m.name}</strong><br>人力: ${m.manpower || ''}<br>班別: ${m.shifts || ''}<br>休假方式: ${m.vacation || ''}<br><button onclick='editMarker(${index})'>編輯</button><button onclick='deleteMarker(${index})'>刪除</button>`);
+      });
+    }
+
+    function editMarker(index) {
+      const m = markers[index];
+      const name = prompt('廠區名稱', m.name) || m.name;
+      const address = prompt('地址', m.address) || m.address;
+      const manpower = prompt('人力數', m.manpower) || m.manpower;
+      const shifts = prompt('班別說明', m.shifts) || m.shifts;
+      const notes = prompt('職缺重點事項', m.notes) || m.notes;
+      const vacation = prompt('休假方式', m.vacation) || m.vacation;
+      markers[index] = { ...m, name, address, manpower, shifts, notes, vacation };
+      renderMarkers();
+      saveMarkers();
+    }
+
+    function deleteMarker(index) {
+      if (confirm('確定刪除此廠區？')) {
+        markers.splice(index, 1);
+        renderMarkers();
+        saveMarkers();
+      }
+    }
+
+    map.on('click', function(e) {
+      addMarker(e.latlng);
+    });
+
+    document.getElementById('addMarkerBtn').onclick = () => {
+      alert('請點擊地圖位置新增廠區');
+    };
+
+    // 地址搜尋功能
+    document.getElementById('searchBtn').onclick = () => {
+      const query = document.getElementById('addressInput').value;
+      if (!query) return alert('請輸入地址');
+      fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}`)
+        .then(res => res.json())
+        .then(data => {
+          if (data.length === 0) return alert('找不到地址');
+          const { lat, lon, display_name } = data[0];
+          map.setView([lat, lon], 16);
+          if (confirm(`要在這個位置新增廠區嗎？\n${display_name}`)) {
+            addMarker({ lat: parseFloat(lat), lng: parseFloat(lon) });
+          }
+        })
+        .catch(err => alert('搜尋失敗'));
+    };
+
+    renderMarkers();
+    renderSidebar();
+  </script>
+</body>
+</html>
